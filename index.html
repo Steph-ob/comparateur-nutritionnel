@@ -280,42 +280,108 @@
   const ovTitle = document.getElementById('ovTitle');
   const ovHint = document.getElementById('ovHint');
   const reticle = document.getElementById('reticle');
-  let stream = null, codeReader = null, scanMode = null, scanSide = null;
+  let stream = null, codeReader = null, scanMode = null, scanSide = null, scanInterval = null;
 
   async function startScan(mode, side) {
     scanMode = mode; scanSide = side;
     ovTitle.textContent = mode === 'barcode' ? 'Scan code-barres' : 'Photo du tableau nutritionnel';
-    ovHint.textContent = mode === 'barcode' ? 'Centre le code-barres dans le cadre.' : 'Cadre bien le tableau, puis capture.';
-    ovCapture.classList.toggle('show', mode === 'ocr');
+    ovHint.textContent = mode === 'barcode'
+      ? 'Centre le code-barres dans le cadre. Si rien après quelques secondes, appuie sur « Capturer ».'
+      : 'Cadre bien le tableau, puis capture.';
+    ovCapture.textContent = mode === 'barcode' ? 'Capturer le code' : 'Capturer la photo';
+    ovCapture.classList.add('show'); // bouton de secours dispo dans les deux modes
     reticle.style.height = mode === 'barcode' ? '130px' : '60%';
     overlay.classList.add('show');
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } });
+      // haute résolution + autofocus continu : essentiel pour la détection sur iOS
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: 'environment' },
+          width:  { ideal: 1920 },
+          height: { ideal: 1080 },
+          focusMode: 'continuous'
+        }
+      });
       video.srcObject = stream; await video.play();
     } catch (err) {
-      ovHint.textContent = "Impossible d'accéder à la caméra. Autorise l'accès, ou ouvre la page en HTTPS / sur ton téléphone.";
-      return;
+      // repli : contrainte plus simple si la première échoue
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } });
+        video.srcObject = stream; await video.play();
+      } catch (e2) {
+        ovHint.textContent = "Impossible d'accéder à la caméra. Autorise l'accès, ou ouvre la page en HTTPS / sur ton téléphone.";
+        return;
+      }
     }
     if (mode === 'barcode') startBarcodeLoop();
   }
 
   function stopScan() {
     overlay.classList.remove('show');
+    if (scanInterval) { clearInterval(scanInterval); scanInterval = null; }
     if (codeReader) { try { codeReader.reset(); } catch(e){} codeReader = null; }
     if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   }
   ovClose.onclick = stopScan;
 
   function startBarcodeLoop() {
+    // 1) BarcodeDetector natif (Android Chrome) — le plus fiable quand présent
+    if ('BarcodeDetector' in window) {
+      try {
+        const detector = new window.BarcodeDetector({ formats: ['ean_13','ean_8','upc_a','upc_e'] });
+        scanInterval = setInterval(async () => {
+          if (!stream) return;
+          try {
+            const codes = await detector.detect(video);
+            if (codes && codes.length) {
+              const code = codes[0].rawValue;
+              stopScan();
+              lookupBarcode(code, scanSide);
+            }
+          } catch (e) {}
+        }, 350);
+        return;
+      } catch (e) { /* tombe sur ZXing */ }
+    }
+
+    // 2) ZXing — repli (Safari iOS). Formats produits seulement + décodage par frames.
     if (!window.ZXing) { ovHint.textContent = "Librairie de scan non chargée (vérifie ta connexion)."; return; }
-    codeReader = new ZXing.BrowserMultiFormatReader();
-    codeReader.decodeFromVideoElement(video, (result, err) => {
+    const hints = new Map();
+    try {
+      const F = ZXing.BarcodeFormat, DHT = ZXing.DecodeHintType;
+      hints.set(DHT.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E]);
+      hints.set(DHT.TRY_HARDER, true);
+    } catch (e) {}
+    codeReader = new ZXing.BrowserMultiFormatReader(hints);
+    codeReader.decodeFromVideoElement(video, (result) => {
       if (result) {
         const code = result.getText();
         stopScan();
         lookupBarcode(code, scanSide);
       }
     });
+  }
+
+  // décodage d'une image fixe (bouton « Capturer le code » — repli iOS le plus fiable)
+  async function decodeStillBarcode() {
+    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+
+    if ('BarcodeDetector' in window) {
+      try {
+        const detector = new window.BarcodeDetector({ formats: ['ean_13','ean_8','upc_a','upc_e'] });
+        const codes = await detector.detect(canvas);
+        if (codes && codes.length) return codes[0].rawValue;
+      } catch (e) {}
+    }
+    if (window.ZXing) {
+      try {
+        const reader = new ZXing.BrowserMultiFormatReader();
+        const res = await reader.decodeFromImageUrl(canvas.toDataURL('image/png'));
+        if (res) return res.getText();
+      } catch (e) {}
+    }
+    return null;
   }
 
   async function lookupBarcode(code, side) {
@@ -361,9 +427,21 @@
     setStatus(side, `Importé : ${p.name} (par ${p.servingAmount}${p.servingUnit})`, 'ok');
   }
 
-  // OCR capture
+  // bouton « Capturer » : sert au code-barres (image fixe) ET à l'OCR
   ovCapture.onclick = async () => {
     const side = scanSide;
+    if (scanMode === 'barcode') {
+      ovHint.textContent = 'Lecture du code…';
+      const code = await decodeStillBarcode();
+      if (code) {
+        stopScan();
+        lookupBarcode(code, side);
+      } else {
+        ovHint.textContent = "Code non lu. Rapproche-toi, stabilise, évite les reflets, puis réessaie.";
+      }
+      return;
+    }
+    // mode OCR
     canvas.width = video.videoWidth; canvas.height = video.videoHeight;
     canvas.getContext('2d').drawImage(video, 0, 0);
     const dataUrl = canvas.toDataURL('image/png');
