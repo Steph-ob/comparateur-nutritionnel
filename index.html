@@ -115,17 +115,18 @@
   .empty-state { text-align: center; color: var(--muted); padding: 40px 16px; border: 1px dashed var(--line); border-radius: var(--radius); font-size: 13px; }
 
   /* scanner overlay */
-  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.92); z-index: 50; display: none; flex-direction: column; }
-  .overlay.show { display: flex; }
-  .overlay video { width: 100%; flex: 1; object-fit: cover; }
+  .overlay { position: fixed; inset: 0; background: #000; z-index: 50; display: none; }
+  .overlay.show { display: block; }
+  .overlay video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .overlay canvas { display: none; }
-  .ov-top { padding: 16px; display: flex; justify-content: space-between; align-items: center; }
+  .ov-top { position: absolute; top: 0; left: 0; right: 0; z-index: 3; padding: 16px; display: flex; justify-content: space-between; align-items: center; background: linear-gradient(to bottom, rgba(0,0,0,.6), transparent); }
   .ov-title { font-family: 'Fraunces', serif; font-size: 18px; color: var(--ink); }
   .ov-close { background: var(--panel); border: 1px solid var(--line); color: var(--ink); border-radius: 50%; width: 38px; height: 38px; font-size: 20px; cursor: pointer; }
-  .ov-hint { padding: 14px 16px 26px; text-align: center; color: var(--muted); font-size: 13px; }
-  .ov-capture { display: none; margin: 0 auto 20px; padding: 14px 28px; background: var(--a); color: #1a1815; border: none; border-radius: 30px; font-family: inherit; font-weight: 600; font-size: 15px; cursor: pointer; }
-  .ov-capture.show { display: block; }
-  .reticle { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); width: 78%; height: 130px; border: 2px solid var(--a); border-radius: 12px; box-shadow: 0 0 0 9999px rgba(0,0,0,.35); pointer-events: none; }
+  .ov-bottom { position: absolute; bottom: 0; left: 0; right: 0; z-index: 3; padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 14px; background: linear-gradient(to top, rgba(0,0,0,.75), transparent); }
+  .ov-hint { text-align: center; color: #eee; font-size: 13px; max-width: 320px; }
+  .ov-capture { padding: 15px 30px; background: var(--a); color: #1a1815; border: none; border-radius: 30px; font-family: inherit; font-weight: 600; font-size: 15px; cursor: pointer; }
+  .ov-manual { background: none; border: 1px solid rgba(255,255,255,.4); color: #eee; padding: 9px 16px; border-radius: 20px; font-family: inherit; font-size: 12px; cursor: pointer; }
+  .reticle { position: absolute; top: 42%; left: 50%; transform: translate(-50%,-50%); width: 78%; height: 130px; border: 2px solid var(--a); border-radius: 12px; box-shadow: 0 0 0 9999px rgba(0,0,0,.35); pointer-events: none; z-index: 2; }
 </style>
 </head>
 <body>
@@ -162,15 +163,18 @@
 
 <!-- Scanner overlay -->
 <div class="overlay" id="overlay">
+  <video id="video" playsinline muted autoplay></video>
+  <div class="reticle" id="reticle"></div>
   <div class="ov-top">
     <span class="ov-title" id="ovTitle">Scan</span>
-    <button class="ov-close" id="ovClose">×</button>
+    <button class="ov-close" id="ovClose">&times;</button>
   </div>
-  <video id="video" playsinline></video>
   <canvas id="canvas"></canvas>
-  <div class="reticle" id="reticle"></div>
-  <button class="ov-capture" id="ovCapture">Capturer la photo</button>
-  <div class="ov-hint" id="ovHint"></div>
+  <div class="ov-bottom">
+    <div class="ov-hint" id="ovHint"></div>
+    <button class="ov-capture" id="ovCapture">Capturer</button>
+    <button class="ov-manual" id="ovManual">Entrer le code à la main</button>
+  </div>
 </div>
 
 <script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
@@ -260,7 +264,6 @@
     el.textContent = msg; el.className = 'status ' + cls;
   }
 
-  // sync les valeurs du modèle vers les champs
   function syncCardInputs(side) {
     const p = products[side];
     document.querySelectorAll(`[data-side="${side}"]`).forEach(el => {
@@ -277,6 +280,7 @@
   const canvas = document.getElementById('canvas');
   const ovClose = document.getElementById('ovClose');
   const ovCapture = document.getElementById('ovCapture');
+  const ovManual = document.getElementById('ovManual');
   const ovTitle = document.getElementById('ovTitle');
   const ovHint = document.getElementById('ovHint');
   const reticle = document.getElementById('reticle');
@@ -284,35 +288,28 @@
 
   async function startScan(mode, side) {
     scanMode = mode; scanSide = side;
-    ovTitle.textContent = mode === 'barcode' ? 'Scan code-barres' : 'Photo du tableau nutritionnel';
+    ovTitle.textContent = mode === 'barcode' ? 'Scan code-barres' : 'Photo du tableau';
     ovHint.textContent = mode === 'barcode'
-      ? 'Centre le code-barres dans le cadre. Si rien après quelques secondes, appuie sur « Capturer ».'
-      : 'Cadre bien le tableau, puis capture.';
+      ? 'Centre le code-barres dans le cadre. Si rien ne se passe, appuie sur Capturer.'
+      : 'Cadre bien le tableau nutritionnel, puis appuie sur Capturer.';
     ovCapture.textContent = mode === 'barcode' ? 'Capturer le code' : 'Capturer la photo';
-    ovCapture.classList.add('show'); // bouton de secours dispo dans les deux modes
-    reticle.style.height = mode === 'barcode' ? '130px' : '60%';
+    ovManual.style.display = mode === 'barcode' ? 'block' : 'none';
+    reticle.style.height = mode === 'barcode' ? '130px' : '55%';
     overlay.classList.add('show');
     try {
-      // haute résolution + autofocus continu : essentiel pour la détection sur iOS
       stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: 'environment' },
-          width:  { ideal: 1920 },
-          height: { ideal: 1080 },
-          focusMode: 'continuous'
-        }
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }
       });
-      video.srcObject = stream; await video.play();
     } catch (err) {
-      // repli : contrainte plus simple si la première échoue
       try {
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } });
-        video.srcObject = stream; await video.play();
       } catch (e2) {
-        ovHint.textContent = "Impossible d'accéder à la caméra. Autorise l'accès, ou ouvre la page en HTTPS / sur ton téléphone.";
+        ovHint.textContent = "Impossible d'accéder à la caméra. Autorise l'accès dans les réglages du navigateur.";
         return;
       }
     }
+    video.srcObject = stream;
+    try { await video.play(); } catch(e) {}
     if (mode === 'barcode') startBarcodeLoop();
   }
 
@@ -325,7 +322,6 @@
   ovClose.onclick = stopScan;
 
   function startBarcodeLoop() {
-    // 1) BarcodeDetector natif (Android Chrome) — le plus fiable quand présent
     if ('BarcodeDetector' in window) {
       try {
         const detector = new window.BarcodeDetector({ formats: ['ean_13','ean_8','upc_a','upc_e'] });
@@ -333,40 +329,26 @@
           if (!stream) return;
           try {
             const codes = await detector.detect(video);
-            if (codes && codes.length) {
-              const code = codes[0].rawValue;
-              stopScan();
-              lookupBarcode(code, scanSide);
-            }
+            if (codes && codes.length) { const code = codes[0].rawValue; stopScan(); lookupBarcode(code, scanSide); }
           } catch (e) {}
         }, 350);
         return;
-      } catch (e) { /* tombe sur ZXing */ }
+      } catch (e) {}
     }
-
-    // 2) ZXing — repli (Safari iOS). Formats produits seulement + décodage par frames.
-    if (!window.ZXing) { ovHint.textContent = "Librairie de scan non chargée (vérifie ta connexion)."; return; }
-    const hints = new Map();
+    if (!window.ZXing) { ovHint.textContent = "Scan auto indisponible. Appuie sur Capturer ou entre le code à la main."; return; }
     try {
-      const F = ZXing.BarcodeFormat, DHT = ZXing.DecodeHintType;
-      hints.set(DHT.POSSIBLE_FORMATS, [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E]);
-      hints.set(DHT.TRY_HARDER, true);
-    } catch (e) {}
-    codeReader = new ZXing.BrowserMultiFormatReader(hints);
-    codeReader.decodeFromVideoElement(video, (result) => {
-      if (result) {
-        const code = result.getText();
-        stopScan();
-        lookupBarcode(code, scanSide);
-      }
-    });
+      codeReader = new ZXing.BrowserMultiFormatReader();
+      codeReader.decodeFromVideoElement(video, (result) => {
+        if (result) { const code = result.getText(); stopScan(); lookupBarcode(code, scanSide); }
+      });
+    } catch (e) {
+      ovHint.textContent = "Scan auto indisponible. Appuie sur Capturer ou entre le code à la main.";
+    }
   }
 
-  // décodage d'une image fixe (bouton « Capturer le code » — repli iOS le plus fiable)
   async function decodeStillBarcode() {
     canvas.width = video.videoWidth; canvas.height = video.videoHeight;
     canvas.getContext('2d').drawImage(video, 0, 0);
-
     if ('BarcodeDetector' in window) {
       try {
         const detector = new window.BarcodeDetector({ formats: ['ean_13','ean_8','upc_a','upc_e'] });
@@ -384,13 +366,20 @@
     return null;
   }
 
+  ovManual.onclick = () => {
+    const side = scanSide;
+    const code = prompt("Entre le code-barres (les chiffres sous les barres) :");
+    if (code && /^\d{6,14}$/.test(code.trim())) { stopScan(); lookupBarcode(code.trim(), side); }
+    else if (code) { ovHint.textContent = "Code invalide : entre seulement les chiffres (6 à 14)."; }
+  };
+
   async function lookupBarcode(code, side) {
     setStatus(side, `Recherche du code ${code}…`, 'info');
     try {
       const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,brands,serving_quantity,serving_size,nutriments`);
       const data = await res.json();
       if (data.status !== 1 || !data.product) {
-        setStatus(side, `Produit introuvable dans Open Food Facts (code ${code}). Entre les valeurs à la main.`, 'err');
+        setStatus(side, `Produit introuvable dans Open Food Facts (code ${code}). Entre les valeurs à la main ou essaie la photo OCR.`, 'err');
         return;
       }
       fillFromOFF(side, data.product);
@@ -404,44 +393,32 @@
     const nm = prod.product_name || '';
     const br = prod.brands ? prod.brands.split(',')[0].trim() : '';
     p.name = (br ? br + ' — ' : '') + (nm || 'Produit');
-
     const nutr = prod.nutriments || {};
-    // choisir la base disponible : par portion si dispo, sinon par 100g
     const hasServing = prod.serving_quantity && nutr['energy-kcal_serving'] != null;
     if (hasServing) {
       p.servingAmount = parseFloat(prod.serving_quantity) || 100;
       p.servingUnit = (prod.serving_size && /ml/i.test(prod.serving_size)) ? 'ml' : 'g';
-    } else {
-      p.servingAmount = 100; p.servingUnit = 'g';
-    }
-
+    } else { p.servingAmount = 100; p.servingUnit = 'g'; }
     NUTRIENTS.forEach(n => {
       let v = hasServing ? nutr[n.off[0]] : nutr[n.off[1]];
       if (v == null) v = hasServing ? nutr[n.off[1]] : nutr[n.off[0]];
-      if (n.key === 'sodium' && v != null && v < 5) v = v * 1000; // g -> mg si besoin
+      if (n.key === 'sodium' && v != null && v < 5) v = v * 1000;
       p.values[n.key] = (v != null) ? Math.round(v * 100) / 100 : NaN;
     });
-
     syncCardInputs(side);
     render();
     setStatus(side, `Importé : ${p.name} (par ${p.servingAmount}${p.servingUnit})`, 'ok');
   }
 
-  // bouton « Capturer » : sert au code-barres (image fixe) ET à l'OCR
   ovCapture.onclick = async () => {
     const side = scanSide;
     if (scanMode === 'barcode') {
       ovHint.textContent = 'Lecture du code…';
       const code = await decodeStillBarcode();
-      if (code) {
-        stopScan();
-        lookupBarcode(code, side);
-      } else {
-        ovHint.textContent = "Code non lu. Rapproche-toi, stabilise, évite les reflets, puis réessaie.";
-      }
+      if (code) { stopScan(); lookupBarcode(code, side); }
+      else { ovHint.textContent = "Code non lu. Rapproche-toi, stabilise, évite les reflets, puis réessaie — ou entre-le à la main."; }
       return;
     }
-    // mode OCR
     canvas.width = video.videoWidth; canvas.height = video.videoHeight;
     canvas.getContext('2d').drawImage(video, 0, 0);
     const dataUrl = canvas.toDataURL('image/png');
@@ -458,7 +435,6 @@
   function parseOCR(side, text) {
     const p = products[side];
     const T = text.toLowerCase().replace(/,/g, '.');
-    // patrons fr + en
     const patterns = {
       calories: /(?:calories|energy|énergie)\D*(\d+(?:\.\d+)?)/,
       fat:      /(?:lipides|total fat|fat|matières grasses)\D*(\d+(?:\.\d+)?)/,
@@ -505,14 +481,11 @@
       (basisUnit !== 'serving'
         ? `  ·  ${products.a.name}: ${products.a.servingAmount}${products.a.servingUnit} / ${products.b.name}: ${products.b.servingAmount}${products.b.servingUnit}`
         : '');
-
     const hasData = NUTRIENTS.some(n =>
       normalize(products.a, n.key, basisAmount, basisUnit) != null ||
       normalize(products.b, n.key, basisAmount, basisUnit) != null);
-
     const body = document.getElementById('cmpBody');
     if (!hasData) { body.innerHTML = `<div class="empty-state">Scanne ou entre des valeurs pour voir la comparaison.</div>`; return; }
-
     body.innerHTML = NUTRIENTS.map(n => {
       const va = normalize(products.a, n.key, basisAmount, basisUnit);
       const vb = normalize(products.b, n.key, basisAmount, basisUnit);
