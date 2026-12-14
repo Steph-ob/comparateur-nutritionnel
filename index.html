@@ -400,7 +400,7 @@
     const nutr = prod.nutriments || {};
     const hasServing = prod.serving_quantity && nutr['energy-kcal_serving'] != null;
     if (hasServing) {
-      p.servingAmount = parseFloat(prod.serving_quantity) || 100;
+      p.servingAmount = parseFloat(prod.serving_quantity);
       p.servingUnit = (prod.serving_size && /ml/i.test(prod.serving_size)) ? 'ml' : 'g';
     } else { p.servingAmount = 100; p.servingUnit = 'g'; }
     NUTRIENTS.forEach(n => {
