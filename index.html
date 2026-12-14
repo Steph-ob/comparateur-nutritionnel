@@ -380,7 +380,7 @@
   async function lookupBarcode(code, side) {
     setStatus(side, `Recherche du code ${code}…`, 'info');
     try {
-      const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,brands,serving_quantity,serving_size,nutriments`);
+      const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,brands,serving_quantity,serving_quantity_unit,serving_size,nutriments`);
       const data = await res.json();
       if (data.status !== 1 || !data.product) {
         setStatus(side, `Produit introuvable dans Open Food Facts (code ${code}). Entre les valeurs à la main ou essaie la photo OCR.`, 'err');
@@ -398,20 +398,25 @@
     const br = prod.brands ? prod.brands.split(',')[0].trim() : '';
     p.name = (br ? br + ' — ' : '') + (nm || 'Produit');
     const nutr = prod.nutriments || {};
-    const hasServing = prod.serving_quantity && nutr['energy-kcal_serving'] != null;
+    const servingQty = parseFloat(prod.serving_quantity);
+    const hasServing = servingQty > 0;
     if (hasServing) {
-      p.servingAmount = parseFloat(prod.serving_quantity);
-      p.servingUnit = (prod.serving_size && /ml/i.test(prod.serving_size)) ? 'ml' : 'g';
+      p.servingAmount = servingQty;
+      const unitSrc = (prod.serving_quantity_unit || prod.serving_size || '').toLowerCase();
+      p.servingUnit = /ml/i.test(unitSrc) ? 'ml' : 'g';
     } else { p.servingAmount = 100; p.servingUnit = 'g'; }
     NUTRIENTS.forEach(n => {
-      let v = hasServing ? nutr[n.off[0]] : nutr[n.off[1]];
-      if (v == null) v = hasServing ? nutr[n.off[1]] : nutr[n.off[0]];
-      if (v != null) {
-        v = v * n.factor;
-        p.values[n.key] = Math.round(v * 100) / 100;
-      } else {
-        p.values[n.key] = NaN;
+      const perServing = nutr[n.off[0]];
+      const per100 = nutr[n.off[1]];
+      let v = null;
+      if (hasServing) {
+        if (perServing != null) v = perServing;                       // valeur par portion fournie
+        else if (per100 != null) v = per100 * servingQty / 100;       // on la calcule à partir de 100 g
+      } else if (per100 != null) {
+        v = per100;
       }
+
+      p.values[n.key] = v != null ? Math.round(v * n.factor * 100) / 100 : NaN;
     });
     syncCardInputs(side);
     render();
