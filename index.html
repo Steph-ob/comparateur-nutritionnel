@@ -181,20 +181,24 @@
 <script src="https://unpkg.com/tesseract.js@5/dist/tesseract.min.js"></script>
 <script>
   const NUTRIENTS = [
-    { key: 'calories', label: 'Calories', unit: 'kcal', lower: true,  off: ['energy-kcal_serving','energy-kcal_100g'] },
-    { key: 'fat',      label: 'Lipides', unit: 'g', lower: true,  off: ['fat_serving','fat_100g'] },
-    { key: 'satfat',   label: 'Gras saturés', unit: 'g', lower: true,  off: ['saturated-fat_serving','saturated-fat_100g'] },
-    { key: 'transfat', label: 'Gras trans', unit: 'g', lower: true,  off: ['trans-fat_serving','trans-fat_100g'] },
-    { key: 'carbs',    label: 'Glucides', unit: 'g', lower: true,  off: ['carbohydrates_serving','carbohydrates_100g'] },
-    { key: 'fiber',    label: 'Fibres', unit: 'g', lower: false, off: ['fiber_serving','fiber_100g'] },
-    { key: 'sugars',   label: 'Sucres', unit: 'g', lower: true,  off: ['sugars_serving','sugars_100g'] },
-    { key: 'protein',  label: 'Protéines', unit: 'g', lower: false, off: ['proteins_serving','proteins_100g'] },
-    { key: 'sodium',   label: 'Sodium', unit: 'mg', lower: true,  off: ['sodium_serving','sodium_100g'] },
+    { key: 'calories', label: 'Calories', unit: 'kcal', lower: true,  factor: 1,    off: ['energy-kcal_serving','energy-kcal_100g'] },
+    { key: 'fat',      label: 'Lipides', unit: 'g',     lower: true,  factor: 1,    off: ['fat_serving','fat_100g'] },
+    { key: 'satfat',   label: 'Gras saturés', unit: 'g', lower: true, factor: 1,    off: ['saturated-fat_serving','saturated-fat_100g'] },
+    { key: 'transfat', label: 'Gras trans', unit: 'g',  lower: true,  factor: 1,    off: ['trans-fat_serving','trans-fat_100g'] },
+    { key: 'carbs',    label: 'Glucides', unit: 'g',    lower: true,  factor: 1,    off: ['carbohydrates_serving','carbohydrates_100g'] },
+    { key: 'fiber',    label: 'Fibres', unit: 'g',      lower: false, factor: 1,    off: ['fiber_serving','fiber_100g'] },
+    { key: 'sugars',   label: 'Sucres', unit: 'g',      lower: true,  factor: 1,    off: ['sugars_serving','sugars_100g'] },
+    { key: 'protein',  label: 'Protéines', unit: 'g',   lower: false, factor: 1,    off: ['proteins_serving','proteins_100g'] },
+    { key: 'sodium',   label: 'Sodium', unit: 'mg',     lower: true,  factor: 1000, off: ['sodium_serving','sodium_100g'] },
+    { key: 'cholesterol', label: 'Cholestérol', unit: 'mg', lower: true, factor: 1000, off: ['cholesterol_serving','cholesterol_100g'] },
+    { key: 'potassium', label: 'Potassium', unit: 'mg', lower: false, factor: 1000, off: ['potassium_serving','potassium_100g'] },
+    { key: 'calcium',  label: 'Calcium', unit: 'mg',    lower: false, factor: 1000, off: ['calcium_serving','calcium_100g'] },
+    { key: 'iron',     label: 'Fer', unit: 'mg',        lower: false, factor: 1000, off: ['iron_serving','iron_100g'] },
   ];
 
   const products = {
-    a: { name: 'Produit A', servingAmount: 100, servingUnit: 'g', values: {} },
-    b: { name: 'Produit B', servingAmount: 100, servingUnit: 'g', values: {} },
+    a: { name: 'Produit A', servingAmount: 0, servingUnit: 'g', values: {} },
+    b: { name: 'Produit B', servingAmount: 0, servingUnit: 'g', values: {} },
   };
 
   function buildCard(side) {
@@ -224,7 +228,7 @@
       <div class="serving-row">
         <div class="field">
           <label>Portion — quantité</label>
-          <input type="number" inputmode="decimal" min="1" step="any" data-side="${side}" data-field="servingAmount" value="${p.servingAmount}">
+          <input type="number" inputmode="decimal" min="0" step="any" data-side="${side}" data-field="servingAmount" value="${p.servingAmount}">
         </div>
         <div class="field">
           <label>Unité</label>
@@ -402,8 +406,12 @@
     NUTRIENTS.forEach(n => {
       let v = hasServing ? nutr[n.off[0]] : nutr[n.off[1]];
       if (v == null) v = hasServing ? nutr[n.off[1]] : nutr[n.off[0]];
-      if (n.key === 'sodium' && v != null && v < 5) v = v * 1000;
-      p.values[n.key] = (v != null) ? Math.round(v * 100) / 100 : NaN;
+      if (v != null) {
+        v = v * n.factor;
+        p.values[n.key] = Math.round(v * 100) / 100;
+      } else {
+        p.values[n.key] = NaN;
+      }
     });
     syncCardInputs(side);
     render();
@@ -445,7 +453,16 @@
       sugars:   /(?:sucres|sugars|sugar)\D*(\d+(?:\.\d+)?)/,
       protein:  /(?:protéines|proteines|protein)\D*(\d+(?:\.\d+)?)/,
       sodium:   /(?:sodium)\D*(\d+(?:\.\d+)?)/,
+      cholesterol: /(?:cholestérol|cholesterol)\D*(\d+(?:\.\d+)?)/,
+      potassium: /(?:potassium)\D*(\d+(?:\.\d+)?)/,
+      calcium: /(?:calcium)\D*(\d+(?:\.\d+)?)/,
+      iron: /(?:iron|fer)\D*(\d+(?:\.\d+)?)/,
     };
+    const servingMatch = T.match(/(?:per|pour|portion|serving)[^\n]*?(\d+(?:\.\d+)?)\s*(g|ml)\b/);
+    if (servingMatch) {
+      p.servingAmount = parseFloat(servingMatch[1]);
+      p.servingUnit = servingMatch[2];
+    }
     let found = 0;
     NUTRIENTS.forEach(n => {
       const m = T.match(patterns[n.key]);
